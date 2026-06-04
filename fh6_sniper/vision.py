@@ -20,9 +20,15 @@ class Screen(Enum):
     BUYOUT_FAILED = auto()
     CLAIM_CAR = auto()
     AH_LANDING = auto()
+    CAR_SELECT = auto()
+    AUCTION_SETUP = auto()
+    LISTING_CONFIRM = auto()
+    LISTING_PROGRESS = auto()
+    LISTING_SUCCESS = auto()
+    LISTING_FAILED = auto()
 
 
-TEMPLATE_SCREENS: dict[str, Screen] = {
+BASE_TEMPLATE_SCREENS: dict[str, Screen] = {
     "search.png": Screen.SEARCH_CONFIG,
     "auction_details.png": Screen.RESULTS_HAS_CARS,
     "no_auctions.png": Screen.RESULTS_EMPTY,
@@ -38,6 +44,22 @@ TEMPLATE_SCREENS: dict[str, Screen] = {
     "claim_car.png": Screen.CLAIM_CAR,
     "ah_landing.png": Screen.AH_LANDING,
 }
+
+SELL_TEMPLATE_SCREENS: dict[str, Screen] = {
+    "sell_car_select.png": Screen.CAR_SELECT,
+    "sell_auction_setup.png": Screen.AUCTION_SETUP,
+    "sell_confirm.png": Screen.LISTING_CONFIRM,
+    "sell_progress.png": Screen.LISTING_PROGRESS,
+    "sell_successful.png": Screen.LISTING_SUCCESS,
+    "sell_failed.png": Screen.LISTING_FAILED,
+}
+
+TEMPLATE_SCREENS: dict[str, Screen] = {
+    **BASE_TEMPLATE_SCREENS,
+    **SELL_TEMPLATE_SCREENS,
+}
+
+SELL_REQUIRED_TEMPLATES = tuple(SELL_TEMPLATE_SCREENS)
 
 
 def lime_mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
@@ -93,16 +115,23 @@ def _small(tmpl: np.ndarray) -> np.ndarray:
     return cached
 
 
-def load_templates(template_dir, moving_background: bool = True) -> dict:
+def load_templates(template_dir, moving_background: bool = True,
+                   include_optional: bool = False) -> dict:
     """Load every detection template as grayscale. Raises if any is missing.
 
     `moving_background` selects which buy_out body template set to load:
     True (default) uses the BG-on variants, False uses the *_bgoff variants.
     Skipping the other set saves a couple of full-res matches per buyout
-    poll.
+    poll. Sell-side templates are optional while that workflow is still
+    being calibrated from real FH6 screenshots; when `include_optional` is
+    True, any present sell templates are loaded and missing ones are skipped
+    so Seller can report exactly what is absent before pressing keys.
     """
     out = {}
-    for name in TEMPLATE_SCREENS:
+    names = list(BASE_TEMPLATE_SCREENS)
+    if include_optional:
+        names.extend(SELL_TEMPLATE_SCREENS)
+    for name in names:
         is_bgoff = name.endswith("_bgoff.png")
         if moving_background and is_bgoff:
             continue
@@ -111,11 +140,18 @@ def load_templates(template_dir, moving_background: bool = True) -> dict:
         path = Path(template_dir) / name
         img = cv2.imread(str(path))
         if img is None:
+            if name in SELL_TEMPLATE_SCREENS:
+                continue
             raise FileNotFoundError(f"template missing: {path}")
         gray = _gray(img)
         out[name] = gray
         _DOWNSCALED_TEMPLATES[id(gray)] = _downscale(gray)
     return out
+
+
+def missing_templates(templates: dict, names=SELL_REQUIRED_TEMPLATES) -> tuple:
+    """Return template filenames that are not currently loaded."""
+    return tuple(name for name in names if name not in templates)
 
 
 def _has_bgoff_variant(name: str) -> bool:

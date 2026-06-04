@@ -5,6 +5,7 @@ import random
 import time
 from . import actions, capture, paths, vision
 from .config import save_config
+from .seller import Seller
 from .vision import Screen
 
 log = logging.getLogger("fh6.sniper")
@@ -69,19 +70,25 @@ class Sniper:
     """Drives the auction house loop through a GameIO."""
 
     def __init__(self, io, cfg, clock=time.monotonic, sleeper=time.sleep,
-                 on_purchase=None, on_status=None, on_stats=None):
+                 on_purchase=None, on_sale=None, on_status=None,
+                 on_stats=None):
         self.io = io
         self.cfg = cfg
         self.clock = clock
         self.sleeper = sleeper
         self.on_purchase = on_purchase
+        self.on_sale = on_sale
         self.on_status = on_status
         self.on_stats = on_stats
         self.cars_bought = 0
+        self.cars_sold = 0
         self.searches = 0
         self.failed_buyouts = 0
+        self.failed_sales = 0
         self.started_at = None
         self._stop = False
+        self._seller = None
+        self._last_sale_seconds = 0.0
         # One-shot guard for the auto BG-toggle recovery. The buy_out and
         # buy_out_progress templates are the only BG-sensitive ones; when
         # the wait for the confirm dialog times out we flip the flag,
@@ -95,6 +102,8 @@ class Sniper:
 
     def request_stop(self) -> None:
         self._stop = True
+        if self._seller is not None:
+            self._seller.request_stop()
 
     def _status(self, text: str) -> None:
         log.info("[status] %s", text)
@@ -104,7 +113,8 @@ class Sniper:
     def _emit_stats(self) -> None:
         if self.on_stats:
             self.on_stats(self.searches, self.cars_bought,
-                          self.failed_buyouts)
+                          self.failed_buyouts + self.failed_sales,
+                          self.cars_sold)
 
     def _poll_delay(self) -> None:
         lo, hi = self.cfg.poll_interval_ms
@@ -429,20 +439,20 @@ class Sniper:
                 self._poll_delay()             # ~15 Hz - still figuring out state
         return None
 
-    def _collect(self) -> None:
+    def _collect(self) -> bool:
         """Collect a won car. The Claim Car popup has two stages that both
         read as CLAIM_CAR; press Enter until the screen leaves it."""
         self._status("Collecting car")
         if self._press_until("y", Screen.RESULTS_HAS_CARS,
                              {Screen.AUCTION_OPTIONS}) is None:
-            return
+            return False
         if self._press_until("enter", Screen.AUCTION_OPTIONS,
                              {Screen.CLAIM_CAR}) is None:
-            return
+            return False
         deadline = self.clock() + self.cfg.timeout_claim_s
         while self.clock() < deadline:
             if self._stop:
-                return
+                return False
             s = self.io.screen()
             if s == Screen.CLAIM_CAR:
                 self._press("enter")
@@ -450,12 +460,35 @@ class Sniper:
             elif s == Screen.UNKNOWN:
                 self.sleeper(0.3)
             else:
-                return
+                return True
+        return False
+
+    def _sell_after_purchase(self) -> str:
+        """Attempt to list the car just bought.
+
+        Returns: bought_sold | bought_sell_failed | bought_sell_skipped.
+        """
+        self._back_to_landing()
+        seller = Seller(self.io, self.cfg, clock=self.clock,
+                        sleeper=self.sleeper, on_status=self.on_status)
+        self._seller = seller
+        t0 = self.clock()
+        try:
+            outcome = seller.sell_latest()
+        finally:
+            self._seller = None
+        self._last_sale_seconds = self.clock() - t0
+        if outcome == "sold":
+            return "bought_sold"
+        if outcome == "templates_missing":
+            return "bought_sell_skipped"
+        return "bought_sell_failed"
 
     def run_once(self) -> str:
         """One snipe attempt.
 
-        Returns: bought | failed | no_cars | recovered | recover_failed.
+        Returns: bought | bought_sold | bought_sell_failed |
+        bought_sell_skipped | failed | no_cars | recovered | recover_failed.
         """
         log.info("--- run_once ---")
         cfg = self.cfg
@@ -533,6 +566,14 @@ class Sniper:
             self._back_to_landing()
             return "failed"
 
+        if cfg.sell_after_buyout:
+            if not cfg.collect_after_buyout:
+                self._status("Collecting car before sale")
+            if not self._collect():
+                self._back_to_landing()
+                return "bought_sell_failed"
+            return self._sell_after_purchase()
+
         if cfg.collect_after_buyout:
             self._collect()
         self._back_to_landing()
@@ -575,10 +616,24 @@ class Sniper:
                 return "recover_failed"
             if outcome == "failed":
                 self.failed_buyouts += 1
-            if outcome == "bought":
+            if outcome in ("bought", "bought_sold", "bought_sell_failed",
+                           "bought_sell_skipped"):
                 self.cars_bought += 1
                 loop_s = self.clock() - t0
-                self._status(f"Bought {self.cars_bought} car(s)")
+                if outcome == "bought_sold":
+                    self.cars_sold += 1
+                    self._status(
+                        f"Bought {self.cars_bought}, listed {self.cars_sold}")
+                    if self.on_sale:
+                        self.on_sale(self._last_sale_seconds, self.cars_sold)
+                elif outcome == "bought_sell_failed":
+                    self.failed_sales += 1
+                    self._status("Bought car, sell failed")
+                elif outcome == "bought_sell_skipped":
+                    self.failed_sales += 1
+                    self._status("Bought car, sell skipped")
+                else:
+                    self._status(f"Bought {self.cars_bought} car(s)")
                 if self.on_purchase:
                     self.on_purchase(loop_s, self.cars_bought)
             self._emit_stats()

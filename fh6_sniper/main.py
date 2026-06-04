@@ -51,7 +51,8 @@ def main() -> None:
     _log_config(cfg)
     templates = vision.load_templates(
         paths.app_dir() / cfg.template_dir,
-        moving_background=cfg.moving_background)
+        moving_background=cfg.moving_background,
+        include_optional=cfg.sell_after_buyout)
     io = GameIO(cfg, templates)
     overlay = Overlay(
         hide_from_capture=not getattr(cfg, "overlay_capturable", False))
@@ -61,33 +62,39 @@ def main() -> None:
         "thread": None,
         # display-side running totals - accumulate across stop/start cycles
         # so the overlay's BOUGHT / SEARCHES / FAILS don't reset every run.
-        "display": {"searches": 0, "bought": 0, "fails": 0},
+        "display": {"searches": 0, "bought": 0, "fails": 0, "sold": 0},
         # last raw values seen from the current Sniper - used to compute
         # deltas (new Sniper instances start their internal counters at 0).
-        "last_bot_stats": (0, 0, 0),
+        "last_bot_stats": (0, 0, 0, 0),
     }
     purchase_log = paths.app_dir() / cfg.log_path
+    sale_log = paths.app_dir() / cfg.sale_log_path
 
     def on_purchase(loop_seconds, total):
         notifier.log_purchase(purchase_log, "bought", loop_seconds, total)
         notifier.notify_success(total, cfg.notify_sound, cfg.notify_toast)
 
-    def on_stats(searches, bought, fails):
-        last_s, last_b, last_f = state["last_bot_stats"]
+    def on_sale(loop_seconds, total):
+        notifier.log_sale(sale_log, "sold", loop_seconds, total)
+
+    def on_stats(searches, bought, fails, sold=0):
+        last_s, last_b, last_f, last_sold = state["last_bot_stats"]
         d = state["display"]
         d["searches"] += max(0, searches - last_s)
         d["bought"]   += max(0, bought   - last_b)
         d["fails"]    += max(0, fails    - last_f)
-        state["last_bot_stats"] = (searches, bought, fails)
-        overlay.set_stats(d["searches"], d["bought"], d["fails"])
+        d["sold"]     += max(0, sold     - last_sold)
+        state["last_bot_stats"] = (searches, bought, fails, sold)
+        overlay.set_stats(d["searches"], d["bought"], d["fails"], d["sold"])
 
     def start():
         if state["thread"] and state["thread"].is_alive():
             return
         capture.focus_window(cfg.window_title)
         capture.reset_normalize_plan()             # detect crop afresh each run
-        state["last_bot_stats"] = (0, 0, 0)        # new Sniper, fresh deltas
+        state["last_bot_stats"] = (0, 0, 0, 0)    # new Sniper, fresh deltas
         sniper = Sniper(io, cfg, on_purchase=on_purchase,
+                        on_sale=on_sale,
                         on_status=overlay.set_status,
                         on_stats=on_stats)
 
@@ -129,6 +136,7 @@ def main() -> None:
         """Apply settings dict to cfg in-place; persist; reload as needed."""
         log = logging.getLogger("fh6.settings")
         prev_bg = cfg.moving_background
+        prev_sell = cfg.sell_after_buyout
         prev_start = cfg.hotkey_start_stop
         prev_panic = cfg.hotkey_panic
         prev_capturable = getattr(cfg, "overlay_capturable", False)
@@ -148,13 +156,16 @@ def main() -> None:
         except Exception as exc:
             log.exception("save_config failed")
             return f"Could not save config: {exc}"
-        if cfg.moving_background != prev_bg:
+        if (cfg.moving_background != prev_bg
+                or cfg.sell_after_buyout != prev_sell):
             try:
                 io.templates = vision.load_templates(
                     paths.app_dir() / cfg.template_dir,
-                    moving_background=cfg.moving_background)
-                log.info("templates reloaded (moving_background=%s)",
-                         cfg.moving_background)
+                    moving_background=cfg.moving_background,
+                    include_optional=cfg.sell_after_buyout)
+                log.info("templates reloaded (moving_background=%s, "
+                         "sell_after_buyout=%s)",
+                         cfg.moving_background, cfg.sell_after_buyout)
             except Exception as exc:
                 log.exception("template reload failed")
                 return f"Saved, but template reload failed: {exc}"

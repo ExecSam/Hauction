@@ -46,6 +46,19 @@ class Config:
     max_minutes: float = 180.0
     # behaviour
     collect_after_buyout: bool = True
+    sell_after_buyout: bool = False
+    # selling behaviour. These defaults describe a cautious first pass:
+    # require sell-side templates before pressing through the listing flow,
+    # leave the starting bid untouched, max the buyout price, then step down
+    # once before confirming.
+    sell_require_templates: bool = True
+    sell_menu_down_presses: int = 2
+    sell_car_down_presses: int = 0
+    sell_buyout_field_down_presses: int = 1
+    sell_buyout_max_presses: int = 60
+    sell_buyout_decrement_presses: int = 1
+    sell_confirm_down_presses: int = 0
+    timeout_listing_s: float = 25.0
     notify_sound: bool = True
     notify_toast: bool = True
     # When False the overlay window is hidden from screen capture
@@ -55,6 +68,7 @@ class Config:
     overlay_capturable: bool = False
     # paths
     log_path: str = "logs/purchases.csv"
+    sale_log_path: str = "logs/sales.csv"
     template_dir: str = "templates"
     # global hotkeys (pynput format)
     hotkey_start_stop: str = "<f8>"

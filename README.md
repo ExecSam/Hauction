@@ -18,6 +18,7 @@ Watches the Auction House for the car you set up, buys it out the instant it app
 - Automatic search and buyout
 - Skips past sold listings to find a fresh one
 - Auto-collects every car you win
+- Optional post-buy relisting flow for selling won cars
 - Tiny always-on-top overlay with live stats
 - F8 start/stop, F9 panic stop
 - Auto-stops after a set number of cars or minutes
@@ -119,9 +120,32 @@ The bot is ready to go out of the box. If you want to tweak it, open **config.js
 - **max_cars** - auto-stop after this many wins (default: 1)
 - **max_minutes** - auto-stop after this many minutes (default: 180)
 - **collect_after_buyout** - set to `false` if you'd rather collect cars manually
+- **sell_after_buyout** - set to `true` to collect won cars and run the sell flow
+- **sell_buyout_max_presses** - how many Right presses are used to push the sell buyout price to max
+- **sell_buyout_decrement_presses** - how many Left presses to step down from max before listing (default: 1)
 - **notify_sound** / **notify_toast** - turn the win beep or toast off
 - **buyout_select_delay_ms** - extra ms between selecting Buy Out and pressing Enter. Bump to `200` if the bot occasionally opens the Place Bid dialog instead of Buy Out (default: 0)
 - **moving_background** - set to `false` if you have FH6's moving background video setting turned **off** (default: true)
+
+---
+
+# Selling Mode
+
+Selling is disabled by default. When enabled, the bot collects a won car, returns to the Auction House landing page,
+opens Start Auction, selects the configured car position, leaves the starting bid alone, pushes the sell buyout price
+to max, steps down once, and confirms the listing.
+
+The sell flow is template-gated so the bot does not blindly list cars from unverified screens. Add these sell-side
+templates to the `templates` folder before enabling it:
+
+- `sell_car_select.png`
+- `sell_auction_setup.png`
+- `sell_confirm.png`
+- `sell_progress.png`
+- `sell_successful.png`
+- `sell_failed.png`
+
+If any are missing, the bot will still buy the car, then skip selling and show **Sell paused: missing templates**.
 
 ---
 

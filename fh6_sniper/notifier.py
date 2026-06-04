@@ -22,6 +22,22 @@ def log_purchase(log_path, outcome: str, loop_seconds: float,
         ])
 
 
+def log_sale(log_path, outcome: str, loop_seconds: float, total: int) -> None:
+    """Append one row to the sale CSV. Writes a header if new."""
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    is_new = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if is_new:
+            writer.writerow(
+                ["timestamp", "outcome", "loop_seconds", "total_sold"])
+        writer.writerow([
+            dt.datetime.now().isoformat(timespec="seconds"),
+            outcome, f"{loop_seconds:.1f}", total,
+        ])
+
+
 def notify_success(car_count: int, sound: bool, toast: bool) -> None:
     """Beep + Windows toast after a successful buy."""
     if sound:

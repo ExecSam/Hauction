@@ -22,6 +22,7 @@ _STOPPED_WORDS = ("idle", "stopped", "auto-stop", "lost", "could not", "crashed"
 _SETTINGS_FIELDS = (
     # (group, key, label, kind, options)
     ("FEEDBACK",         "collect_after_buyout",   "Collect won vehicles automatically", "bool", None),
+    ("FEEDBACK",         "sell_after_buyout",      "List won vehicles automatically", "bool", None),
     ("FEEDBACK",         "moving_background",      "Moving background mode (FH6 video)", "bool", None),
     ("FEEDBACK",         "notify_sound",           "Play success beep sounds",           "bool", None),
     ("FEEDBACK",         "notify_toast",           "Windows toast on success",           "bool", None),
@@ -31,6 +32,13 @@ _SETTINGS_FIELDS = (
     ("SNIPER BEHAVIOUR", "match_threshold",        "Match threshold",        "slider", (0.50, 1.00, 0.01)),
     ("SNIPER BEHAVIOUR", "loop_pace_s",            "Loop pace (seconds)",    "float",  None),
     ("SNIPER BEHAVIOUR", "buyout_select_delay_ms", "Buyout select delay (ms)", "int",  None),
+    ("SELLING",          "sell_menu_down_presses", "Start Auction menu down presses", "int", None),
+    ("SELLING",          "sell_car_down_presses",  "Car select down presses", "int", None),
+    ("SELLING",          "sell_buyout_field_down_presses", "Buyout field down presses", "int", None),
+    ("SELLING",          "sell_buyout_max_presses", "Buyout max right presses", "int", None),
+    ("SELLING",          "sell_buyout_decrement_presses", "Buyout decrement presses", "int", None),
+    ("SELLING",          "sell_confirm_down_presses", "Confirm button down presses", "int", None),
+    ("SELLING",          "timeout_listing_s",      "Listing timeout (seconds)", "float", None),
     ("AUTO-STOP",        "max_cars",               "Max cars",               "int",    None),
     ("AUTO-STOP",        "max_minutes",            "Max minutes",            "float",  None),
     ("HOTKEYS",          "hotkey_start_stop",      "Start / stop hotkey",    "str",    None),
@@ -50,6 +58,7 @@ class Overlay:
 
         self._status_var = tk.StringVar(value="Idle")
         self._bought_var = tk.StringVar(value="0")
+        self._sold_var = tk.StringVar(value="0")
         self._searches_var = tk.StringVar(value="0")
         self._fails_var = tk.StringVar(value="0")
         self._time_var = tk.StringVar(value="00:00")
@@ -175,6 +184,7 @@ class Overlay:
         card = tk.Frame(parent, bg=_CARD)
         card.pack(fill="x", padx=18, pady=(13, 0))
         cells = (("BOUGHT", self._bought_var, _LIME),
+                 ("SOLD", self._sold_var, _LIME),
                  ("SEARCHES", self._searches_var, _TEXT),
                  ("FAILS", self._fails_var, _RED),
                  ("UPTIME", self._time_var, _TEXT))
@@ -516,9 +526,11 @@ class Overlay:
         # cycles and only clear when the overlay is closed.
         self._active = running
 
-    def _apply_stats(self, searches: int, bought: int, fails: int):
+    def _apply_stats(self, searches: int, bought: int, fails: int,
+                     sold: int = 0):
         self._searches_var.set(str(searches))
         self._bought_var.set(str(bought))
+        self._sold_var.set(str(sold))
         self._fails_var.set(str(fails))
 
     def _tick(self):
@@ -608,10 +620,12 @@ class Overlay:
         except RuntimeError:
             pass
 
-    def set_stats(self, searches: int, bought: int, fails: int):
+    def set_stats(self, searches: int, bought: int, fails: int,
+                  sold: int = 0):
         """Thread-safe stats update."""
         try:
-            self.root.after(0, self._apply_stats, searches, bought, fails)
+            self.root.after(0, self._apply_stats, searches, bought, fails,
+                            sold)
         except RuntimeError:
             pass
 
